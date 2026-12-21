@@ -6,10 +6,11 @@
 
 # web-permission-kit
 
-A tiny TypeScript library that bridges the Web Permissions API to a unified
-`check` / `request` / `subscribe` interface, with fallbacks for legacy
-`getUserMedia`, iOS Safari sensor permissions, and browsers that don't reliably
-dispatch permission `change` events.
+A TypeScript library for browser permissions that runs down to IE 9.
+
+- Checks, requests and subscribes to the state of ten permissions.
+- Every state is `"grant"`, `"denied"`, `"prompt"` or `"unsupported"`.
+- Where the Permissions API cannot read a permission, falls back to that permission's own API.
 
 ```bash
 npm install web-permission-kit
@@ -17,134 +18,164 @@ npm install web-permission-kit
 
 ## API at a glance
 
-`PermissionKit` is a singleton.
+| Member | Type | Description |
+| --- | --- | --- |
+| `PermissionKit.version` | `string` | Installed package version |
+| `PermissionKit.supported` | `boolean` | Whether the Permissions API (`navigator.permissions`) exists |
+| `PermissionKit.check(type)` | `Promise<PermissionState>` | Current state, read without asking the user |
+| `PermissionKit.request(type)` | `Promise<PermissionState>` | Request a permission, asking the user where needed |
+| `PermissionKit.subscribe(type, callback)` | `PermissionUnsubscribe` | Subscribe to state changes |
+| `PermissionKit.Type` | `typeof PermissionType` | The `PermissionType` enum |
+| `PermissionKit.State` | `typeof PermissionState` | The `PermissionState` enum |
 
-| Member                              | Signature | Description |
-|-------------------------------------| --- | --- |
-| `PermissionKit.supported`           | `boolean` (getter) | Whether `navigator.permissions` (the Query API) exists |
-| `PermissionKit.version`             | `string` | The installed package version |
-| `PermissionKit.check(type)`         | `Promise<PermissionState>` | Reads the current state **without** prompting |
-| `PermissionKit.request(type)`       | `Promise<PermissionState>` | Requests the permission, prompting if needed |
-| `PermissionKit.subscribe(type, cb)` | `() => void` | Observes state changes; returns an unsubscribe function. Sensors are not observable — see Notes |
-| `PermissionKit.Type`                | `typeof PermissionType` | The enum object itself (alias of the named export) |
-| `PermissionKit.State`               | `typeof PermissionState` | The enum object itself (alias of the named export) |
+`PermissionState`:
 
-`PermissionState` resolves to one of: `"grant"`, `"denied"`, `"prompt"`, `"unsupported"`.
+| Member | Value | Meaning |
+| --- | --- | --- |
+| `Grant` | `"grant"` | Granted |
+| `Denied` | `"denied"` | Denied |
+| `Prompt` | `"prompt"` | Not granted yet · can be requested |
+| `Unsupported` | `"unsupported"` | No API · state cannot be read |
 
-`PermissionType` members: `Notification`, `Geolocation`, `Camera`, `Microphone`,
-`ClipboardRead`, `ClipboardWrite`, `MIDI`, `DeviceOrientation`, `DeviceMotion`,
-`PersistentStorage`.
+`PermissionType`:
 
-> **Nothing throws — failure is a state.** `check` and `request` always resolve, for every
-> type, including the device sensors. A missing API resolves to `"unsupported"`; a request
-> that could not be made resolves to the best answer available rather than rejecting.
+| Member | Value |
+| --- | --- |
+| `Notification` | `"notifications"` |
+| `Geolocation` | `"geolocation"` |
+| `Camera` | `"camera"` |
+| `Microphone` | `"microphone"` |
+| `ClipboardRead` | `"clipboard-read"` |
+| `ClipboardWrite` | `"clipboard-write"` |
+| `MIDI` | `"midi"` |
+| `DeviceOrientation` | `"device-orientation"` |
+| `DeviceMotion` | `"device-motion"` |
+| `PersistentStorage` | `"persistent-storage"` |
+
+| Type | Description |
+| --- | --- |
+| `PermissionKitInstance` | Type of `PermissionKit` |
+| `PermissionSubscriber` | `subscribe`'s callback, `(state: PermissionState) => void` |
+| `PermissionUnsubscribe` | The unsubscribe function `subscribe` returns, `() => void` |
 
 ---
 
-## ESM
+## Usage
 
 ```js
+// ESM
 import PermissionKit, { PermissionType, PermissionState } from 'web-permission-kit'
 
-// Read the current state without prompting the user
-const state = await PermissionKit.check(PermissionType.Camera)
-console.log(state) // "grant" | "denied" | "prompt" | "unsupported"
-
-// Request the permission (prompts only when needed)
-if (state !== PermissionState.Grant) {
-  const result = await PermissionKit.request(PermissionType.Microphone)
-  if (result === PermissionState.Grant) {
-    // start capturing
-  }
-}
-
-// The enums are also reachable off the singleton, so the named imports are optional
-await PermissionKit.check(PermissionKit.Type.Geolocation)
-```
-
-## CommonJS
-
-The bundle is built with `exports: "named"`, so the singleton lives under `.default`:
-
-```js
+// CommonJS
 const { default: PermissionKit, PermissionType, PermissionState } = require('web-permission-kit')
-
-PermissionKit.check(PermissionType.Geolocation).then((state) => {
-  if (state === PermissionState.Prompt) {
-    return PermissionKit.request(PermissionType.Geolocation)
-  }
-})
 ```
-
-## UMD (browser `<script>`)
-
-The global `PermissionKit` is a namespace object. The singleton is `PermissionKit.default`;
-the enums are `PermissionKit.PermissionType` / `PermissionKit.PermissionState`.
-The bundle is self-contained — no other scripts are required.
 
 ```html
+<!-- UMD -->
 <script src="https://unpkg.com/web-permission-kit/dist/permission-kit.umd.min.js"></script>
 <script>
-    var perm = window.PermissionKit.default
-    var Type = window.PermissionKit.PermissionType
+    var PermissionKit = window.PermissionKit.default
+    var PermissionType = window.PermissionKit.PermissionType
 
-    perm.check(Type.ClipboardRead).then(function (state) {
+    PermissionKit.check(PermissionType.ClipboardRead).then(function (state) {
         console.log(state)
     })
 
-    // Device sensors must be requested from a user gesture (see Notes)
-    document.querySelector('#enable').addEventListener('click', function () {
-        perm.request(Type.DeviceOrientation).then(function (state) {
+    document.getElementById('enable').onclick = function () {
+        PermissionKit.request(PermissionType.DeviceOrientation).then(function (state) {
             console.log(state)
         })
-    })
+    }
 </script>
 ```
 
-## TypeScript
-
-`PermissionType` and `PermissionState` are string enums (usable as both value and type).
-The instance shape is exported as `PermissionKitInstance`, and `subscribe`'s callback and
-return types as `PermissionSubscriber` and `PermissionUnsubscribe`.
-
 ```ts
-import PermissionKit, {
-  PermissionType,
-  PermissionState,
-  type PermissionKitInstance,
-} from 'web-permission-kit'
+// TypeScript
+import PermissionKit, { PermissionType, PermissionState } from 'web-permission-kit'
 
 async function ensure(type: PermissionType): Promise<boolean> {
   const state: PermissionState = await PermissionKit.check(type)
 
   if (state === PermissionState.Grant) return true
-  if (state === PermissionState.Denied || state === PermissionState.Unsupported) return false
+  if (state === PermissionState.Denied) return false
 
-  // state === Prompt → ask
-  return (await PermissionKit.request(type)) === PermissionState.Grant
+  return (await PermissionKit.request(type)) === PermissionState.Grant   // "prompt", "unsupported"
 }
 
-const granted = await ensure(PermissionType.Camera)
+button.addEventListener('click', async () => {
+  if (await ensure(PermissionKit.Type.Camera)) {
+    // start capturing
+  }
+})
 ```
 
-## Observing changes
+## check
 
-`subscribe` watches a permission and calls your callback whenever the state
-changes. It returns an **unsubscribe** function — call it to tear everything down.
+`check(type)` reads the current state without asking the user. Each call reads the state anew.
+
+| Case | Read from |
+| --- | --- |
+| The Permissions API reads the type | `navigator.permissions.query()` |
+| Otherwise, `Notification` | `Notification.permission` |
+| Otherwise, `PersistentStorage` | `navigator.storage.persisted()` (`true`: `"grant"`, `false`: `"prompt"`) |
+| Otherwise | `"unsupported"` |
+
+The Permissions API cannot read a type where `navigator.permissions` is missing or does not know the type's name. How device sensors are read is under [Device sensors](#device-sensors).
+
+## request
+
+`request(type)` resolves `"grant"` at once where `check` resolves it, and `"unsupported"` where the permission's own API is missing. Otherwise it calls that API. Call it from a user gesture handler (click, tap).
+
+| Type | API called |
+| --- | --- |
+| `Notification` | `Notification.requestPermission()` |
+| `Geolocation` | `navigator.geolocation.getCurrentPosition()` |
+| `Camera`, `Microphone` | `navigator.mediaDevices.getUserMedia()` or a prefixed `getUserMedia()` · the stream stopped at once |
+| `ClipboardRead` | `navigator.clipboard.read()` |
+| `ClipboardWrite` | none (resolves the `check` state) |
+| `MIDI` | `navigator.requestMIDIAccess()` without `sysex` |
+| `PersistentStorage` | `navigator.storage.persist()` |
+| `DeviceOrientation`, `DeviceMotion` | `DeviceOrientationEvent.requestPermission()`, `DeviceMotionEvent.requestPermission()` |
+
+The result after the call:
+
+1. `"grant"` where the API allowed access
+2. Otherwise the state the Permissions API reads, where it reads the type
+3. Otherwise the API's own answer: a refusal is `"denied"` (`"prompt"` for `ClipboardRead` and `PersistentStorage`), any other failure `"unsupported"`
+
+- `ClipboardWrite` never asks the user. `clipboard.write()` inside a user gesture handler can succeed while `check` resolves `"prompt"` or `"unsupported"`.
+- `Geolocation` also resolves when the `PermissionStatus` `change` event reports `"granted"` or `"denied"`, without waiting for a position.
+- In Firefox 52 and earlier, `Geolocation` stays pending after the user closes the prompt with Not Now, until the user allows or denies location from the address bar.
+- For `sysex`, call `navigator.requestMIDIAccess({ sysex: true })` yourself.
+
+## Device sensors
+
+`DeviceOrientation` and `DeviceMotion` do not use the Permissions API.
+
+| Browser | `check` and `request` |
+| --- | --- |
+| No `DeviceOrientationEvent` / `DeviceMotionEvent` | `"unsupported"` |
+| The event without `requestPermission()` | `"grant"`, without checking that the device has the sensor |
+| The event with `requestPermission()` | the list below |
+
+Where the event has `requestPermission()`:
+
+- `check` waits 50 ms for a sensor event. With an event it returns `"grant"`; without one it calls `requestPermission()`.
+- A sensor the user already allowed or denied resolves `"grant"` or `"denied"`.
+- For a sensor not decided yet, the user is asked only from a user gesture handler. Outside one, `check` and `request` resolve `"prompt"`.
+- Call `request` inside a user gesture handler and `check` outside one. Inside one, `check` can ask the user.
+
+## Subscribing to changes
 
 ```js
 import PermissionKit, { PermissionType } from 'web-permission-kit'
 
-// Fires once immediately with the current state, then again on every change.
 const unsubscribe = PermissionKit.subscribe(PermissionType.Camera, (state) => {
-  console.log('camera permission is now', state)
+  console.log('camera permission:', state)
 })
 
-// Stop listening
 unsubscribe()
 ```
-
-Both sides of `subscribe` have a named type, so the callback can live on its own:
 
 ```ts
 import PermissionKit, {
@@ -157,55 +188,35 @@ const onCameraChange: PermissionSubscriber = (state) => render(state)
 const off: PermissionUnsubscribe = PermissionKit.subscribe(PermissionType.Camera, onCameraChange)
 ```
 
-In CommonJS / UMD the method lives on the singleton:
-`require('web-permission-kit').default.subscribe(...)` /
-`window.PermissionKit.default.subscribe(...)`.
-
-### How it stays in sync
-
-- The callback is invoked **once on subscribe** with the current state, then on
-  every change. Repeated identical states are de-duplicated.
-- It listens to the native `PermissionStatus` `change` event where available.
-- Some browsers (notably Safari) don't reliably fire that event when the user
-  flips a permission in settings, so the subscription **also re-checks when the
-  page/app regains focus** — `visibilitychange` / `focus`, with Cordova
-  `resume` and legacy iOS `pageshow` variants handled. Focus bursts are debounced,
-  so a return to the tab triggers at most one re-check.
-- **Sensors can't be observed.** `DeviceOrientation` / `DeviceMotion` have no
-  `PermissionStatus`, so `subscribe` fires once with the current state. Unsubscribing
-  before that first read still suppresses the callback.
+- The callback runs once with the current state, then on each change. The same state twice in a row runs it once.
+- Changes are detected by the `PermissionStatus` `change` event and by a re-check. The re-check runs 200 ms after the page returns to the foreground (`focus`, `visibilitychange`, Cordova's `resume`, `pageshow` on iOS before 8).
+- Where the Permissions API cannot read the type, from the re-check alone.
+- For a device sensor, the callback runs once on subscribing.
+- The unsubscribe function removes every listener. Unsubscribing before the first call cancels it.
 
 ---
 
 ## Notes
 
-- **`check` never prompts; `request` may.** `check` asks the browser for the current
-  permission state on every call. Use it on load to decide your UI; call `request` from
-  the action that needs access.
-- **Device sensors need a user gesture.** On iOS Safari the underlying
-  `requestPermission()` only prompts from inside a click/tap handler. Call
-  `request(DeviceOrientation)` / `request(DeviceMotion)` from one; outside a gesture it
-  resolves `"prompt"` without asking.
-- **`check` on sensors never prompts — by design.** iOS exposes no read-only query for
-  them, so `check` first listens briefly for a sensor event (a granted sensor emits
-  continuously, which proves access without asking) and only then falls through to
-  `requestPermission()`. Outside a gesture that call is refused by the browser, which is
-  exactly what keeps the dialog away. The trade-off is a ~50 ms delay per call.
-- **Outside a gesture, a denied sensor reads as `"prompt"`.** The browser's refusal and a
-  real denial arrive as the same rejection, and there is no read-only query to break the
-  tie, so the two cannot be distinguished. Call `request` from a gesture to get the real
-  answer. Nothing is cached — a permission the user flips in Settings takes effect on the
-  next read.
-- **MIDI is queried without `sysex`.** System-exclusive access is a separate, more alarming
-  prompt, and asking for it would report `prompt` to a user who has already granted plain
-  MIDI. If you need sysex, request it through `requestMIDIAccess({ sysex: true })` yourself.
-- **`ClipboardWrite` is query-only.** Write access can't be prompted without clobbering
-  the clipboard, so `request(ClipboardWrite)` returns the queried state rather than
-  forcing a prompt. The actual `clipboard.write()` may still succeed inside a gesture
-  even when `check` reports `prompt`/`unsupported`.
-- **`.default` in CJS/UMD** is a consequence of keeping both a default and named
-  exports. To drop it, switch the entry to fully-named exports and rebuild.
+- The promises `check` and `request` return never reject.
+- The methods work when taken off `PermissionKit`: `const { check, request, subscribe } = PermissionKit`.
+- `navigator.permissions`, `Notification`, `navigator.geolocation`, `navigator.clipboard`, `navigator.storage` and `getUserMedia` are read when the library loads. Load a polyfill for any of them before the library.
 
 ## Browser support
 
-Runs down to **IE 9**.
+Runs down to **IE 9**. IE 9–11 have no `Promise`: load a `Promise` polyfill before calling `check`, `request` or `subscribe`.
+
+Types the Permissions API reads:
+
+| Type | Browsers |
+| --- | --- |
+| `Notification` | Chrome 43, Edge 79, Firefox 46, Safari 16.4 |
+| `Geolocation` | Chrome 43, Edge 79, Firefox 46, Safari 16 |
+| `Camera`, `Microphone` | Chrome 64, Edge 79, Firefox 132, Safari 16 |
+| `ClipboardRead`, `ClipboardWrite` | Chrome 64, Edge 79 |
+| `MIDI` | Chrome 43, Edge 79, Firefox 110 |
+| `PersistentStorage` | Chrome 71, Edge 79, Firefox 53 |
+
+IE and Android WebView have no Permissions API. `DeviceOrientationEvent.requestPermission()` and `DeviceMotionEvent.requestPermission()` are supported from Safari on iOS 14.5, Chrome 152, Edge 152 and Opera 136.
+
+Versions from MDN browser-compat-data.

@@ -647,9 +647,9 @@ get supported(): boolean;</code></pre>
     <section>
         <h2>check(type)</h2>
         <p class="hint">
-            Never prompts, and asks the browser for the current state every time it is called &mdash; use it
-            to decide what UI to show on load. Sensors have no read-only query on iOS, so a sensor check
-            listens for events briefly before falling back.
+            Reads the current state without asking the user, anew on each call. A sensor check waits 50 ms
+            for a sensor event before calling <code>requestPermission()</code>; inside a click like the
+            button below, that call can ask the user.
         </p>
         <div class="panel">
             <pre class="code"><code class="language-typescript">check(type: PermissionType): Promise&lt;PermissionState&gt;;</code></pre>
@@ -665,8 +665,8 @@ get supported(): boolean;</code></pre>
     <section>
         <h2>request(type)</h2>
         <p class="hint">
-            May prompt. Device sensors only prompt from inside a user gesture, which the button below is
-            &mdash; called anywhere else they resolve <code>"prompt"</code> without asking.
+            May ask the user. A sensor not decided yet asks only from inside a user gesture, which the
+            button below is &mdash; called anywhere else it resolves <code>"prompt"</code> without asking.
         </p>
         <div class="panel">
             <pre class="code"><code class="language-typescript">request(type: PermissionType): Promise&lt;PermissionState&gt;;</code></pre>
